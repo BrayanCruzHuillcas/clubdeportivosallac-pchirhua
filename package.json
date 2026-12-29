@@ -1,9 +1,12 @@
 {
-  "name": "sites-worker-esm-starter",
+  "name": "clubdeportivosallac-pchirhua",
   "private": true,
+  "version": "2.0.0",
+  "author": "Brayan Cruz",
   "type": "module",
   "scripts": {
     "build": "bash scripts/build.sh",
-    "validate": "node scripts/validate-artifact.mjs"
+    "validate": "node scripts/validate-artifact.mjs",
+    "test": "node tests/integration.mjs"
   }
 }

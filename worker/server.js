@@ -32,8 +32,11 @@ async function handle(req,env){
  }
  if(!["GET","POST","PUT","DELETE"].includes(method))return fail("Método no permitido",405);
  if(method!=="GET"&&(req.headers.get("Origin")!==url.origin||!req.headers.get("Content-Type")?.startsWith("application/json")))return fail("Solicitud de origen no permitido.",403);
- const auth=await identity(req,env);
- if(p==="/api/me"&&method==="GET")return js({standalone:!!env.LOCAL_AUTH,signedIn:!!auth.id,email:auth.email,admin:auth.admin,edit:auth.edit,allowed:auth.allowed,activated:auth.activated});
+ const identityAuth=await identity(req,env);
+ const security=await securityState(req,env,identityAuth);
+ const auth=security.unlocked?identityAuth:{...identityAuth,admin:false,edit:[],allowed:PUBLIC};
+ if(p==="/api/me"&&method==="GET")return js({standalone:!!env.LOCAL_AUTH,signedIn:!!auth.id,email:auth.email,admin:auth.admin,edit:auth.edit,allowed:auth.allowed,activated:auth.activated,owner:identityAuth.admin,permissions:identityAuth.edit,security});
+ if(p.startsWith("/api/security/"))return securityRoute(req,env,identityAuth,security,p);
  if(p==="/api/activate"&&method==="POST"){
  if(!auth.id||!auth.email)return fail("Inicia sesión primero.",401);
  if(auth.activated)return fail("Ya existe un administrador.",409);
@@ -47,7 +50,12 @@ async function handle(req,env){
  }
  if(p==="/api/excel"&&method==="GET"){
  const priv=url.searchParams.get("scope")==="private";if(priv&&!auth.admin)return fail("Acceso reservado al administrador.",403);
- const rows=await allRecords(env), bytes=exportBook(rows,priv?Object.keys(MODULES):PUBLIC,priv);
+ const module=url.searchParams.get("module");
+ const allowed=priv?Object.keys(MODULES):PUBLIC;
+ if(module&&!allowed.includes(module)&&!auth.allowed.includes(module))return fail("Módulo protegido.",403);
+ if(module&&!Object.hasOwn(MODULES,module))return fail("Módulo no encontrado.",404);
+ const selection=module?[module]:allowed;
+ const rows=await allRecords(env), bytes=exportBook(rows,selection,priv);
  return new Response(bytes,{headers:{...HEADERS,"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":'attachment; filename="Sallac-'+(priv?"privado":"publico")+'.xlsx"'}});
  }
  if(p==="/api/grants"){
@@ -57,7 +65,7 @@ async function handle(req,env){
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>200||email===auth.email)return fail("Correo no válido.");
  if(method==="POST"){const modules=Array.isArray(d.modules)?[...new Set(d.modules.filter(m=>EDITABLE.includes(m)))]:[];if(!modules.length)return fail("Selecciona al menos un permiso.");
  await env.DB.batch([env.DB.prepare("INSERT INTO grants VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET modules=excluded.modules").bind(email,JSON.stringify(modules),now()),env.DB.prepare("INSERT INTO audit(actor,action,module,record_id,after_data,created_at) VALUES(?,?,?,?,?,?)").bind(auth.email,"Conceder","accesos",email,JSON.stringify(modules),now())]);return js({ok:true});}
- if(method==="DELETE"){await env.DB.batch([env.DB.prepare("DELETE FROM grants WHERE email=?").bind(email),env.DB.prepare("INSERT INTO audit(actor,action,module,record_id,created_at) VALUES(?,?,?,?,?)").bind(auth.email,"Revocar","accesos",email,now())]);return js({ok:true});}
+ if(method==="DELETE"){await env.DB.batch([env.DB.prepare("DELETE FROM grants WHERE email=?").bind(email),env.DB.prepare("DELETE FROM private_sessions WHERE user_id IN (SELECT user_id FROM private_credentials WHERE email=?)").bind(email),env.DB.prepare("INSERT INTO audit(actor,action,module,record_id,created_at) VALUES(?,?,?,?,?)").bind(auth.email,"Revocar","accesos",email,now())]);return js({ok:true});}
  }
 
  if(p==="/api/backups"&&method==="GET"){
