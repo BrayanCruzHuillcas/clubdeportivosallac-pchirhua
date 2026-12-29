@@ -1,0 +1,7 @@
+dist/
+site.tar.gz
+.env
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
