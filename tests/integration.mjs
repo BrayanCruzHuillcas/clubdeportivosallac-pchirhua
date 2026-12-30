@@ -41,21 +41,40 @@ assert.equal(pub.summary.ingresos,3030);assert.equal(pub.rows.find(r=>r.module==
 let admin=await(await req("/api/data","GET",undefined,owner)).json();
 assert.equal(admin.rows.find(r=>r.module==="players").data.dni,"12345678");
 const player=admin.rows.find(r=>r.module==="players");
-await assertStatus(req("/api/records/loans","POST",{fecha:"2026-12-29",jugador:player.id,concepto:"Prueba",monto:"40",abonado:"10"},owner),200);
+// Seed historical loans and funds directly, as if saved before the module retirement.
+const legacyLoan={fecha:"2026-12-29",jugador:player.id,concepto:"Historical loan",monto:4000,abonado:1000,pendiente:3000,estado:"Pendiente"};
+const legacyFund={fecha:"2026-12-29",tipo:"Ingreso",concepto:"Historical fund",categoria:"Fondo recibido",monto:25000,archivo:{key:"docs/11111111-1111-4111-8111-111111111111",mime:"application/pdf",ext:"pdf"}};
+const insertLegacy=sqlite.prepare("INSERT INTO records(id,module,data,archived,created_at,updated_at) VALUES(?,?,?,?,?,?)");
+insertLegacy.run("historical-loan","loans",JSON.stringify(legacyLoan),0,new Date().toISOString(),new Date().toISOString());
+insertLegacy.run("historical-fund","fondo",JSON.stringify(legacyFund),0,new Date().toISOString(),new Date().toISOString());
+insertLegacy.run("historical-archived-loan","loans",JSON.stringify(legacyLoan),1,new Date().toISOString(),new Date().toISOString());
+bucket.set("docs/11111111-1111-4111-8111-111111111111",Buffer.from("%PDF-1.7\nHistoric receipt"));
+for(const m of ["loans","fondo"]){
+ await assertStatus(req("/api/records/"+m,"POST",{},owner),404);
+ await assertStatus(req("/api/records/"+m+"/historical-"+(m==="loans"?"loan":"fund"),"PUT",{version:1},owner),404);
+ await assertStatus(req("/api/excel?module="+m),404);
+ await assertStatus(req("/api/excel?scope=private&module="+m,"GET",undefined,owner),404);
+}
+await assertStatus(req("/api/file/historical-fund","GET",undefined,owner),404);
+await assertStatus(req("/api/restore","POST",{id:"historical-archived-loan",version:1},owner),409);
+assert(!(await(await req("/api/archives","GET",undefined,owner)).json()).some(r=>r.module==="loans"||r.module==="fondo"));
+await assertStatus(req("/api/grants","POST",{email:editor.email,modules:["loans","fondo"]},owner),400);
+const ac=await(await req("/api/me","GET",undefined,owner)).json();assert(!ac.edit.includes("loans")&&!ac.edit.includes("fondo"));
+
 // Legacy rows must remain recoverable but never accessible in retired modules.
 sqlite.prepare("INSERT INTO records(id,module,data,created_at,updated_at) VALUES(?,?,?,?,?)").run("historical-attendance","attendance",JSON.stringify({fecha:"2026-12-29",jugador:player.id,estado:"Presente"}),new Date().toISOString(),new Date().toISOString());
 sqlite.prepare("INSERT INTO records(id,module,data,created_at,updated_at) VALUES(?,?,?,?,?)").run("historical-auqui","auqui",JSON.stringify({fecha:"2026-12-29",tipo:"Ingreso",concepto:"Histórico",categoria:"Fondo recibido",monto:1234}),new Date().toISOString(),new Date().toISOString());
 await assertStatus(req("/api/records/attendance","POST",{fecha:"2026-12-29",jugador:player.id,estado:"Presente"},owner),404);
 await assertStatus(req("/api/records/auqui","POST",{},owner),404);
 await assertStatus(req("/api/excel?module=auqui"),404);
-const hidden=await(await req("/api/data","GET",undefined,owner)).json();assert(!hidden.rows.some(r=>["attendance","auqui"].includes(r.module)));assert(!("auqui" in hidden.summary));
+const hidden=await(await req("/api/data","GET",undefined,owner)).json();assert(!hidden.rows.some(r=>["attendance","auqui","loans","fondo"].includes(r.module)));assert(!("auqui" in hidden.summary)&&!("fondo" in hidden.summary));
 
 assert.equal((await(await req("/api/data")).json()).rows.some(r=>r.module==="loans"),false);
 await assertStatus(req("/api/grants","POST",{email:editor.email,modules:["fin"]},owner),200);
 await assertStatus(req("/api/records/fin","POST",txn,editor),403);
 await assertStatus(req("/api/security/enroll","POST",{password:privatePass+" editor"},editor),200);
 await assertStatus(req("/api/records/fin","POST",txn,editor),200);
-await assertStatus(req("/api/excel?module=loans","GET",undefined,editor),403);
+await assertStatus(req("/api/excel?module=loans","GET",undefined,editor),404);
 await assertStatus(req("/api/excel?module=fin"),200);
 await assertStatus(req("/api/records/players","POST",{},editor),403);
 const row=(await(await req("/api/data")).json()).rows.find(r=>r.module==="fin");
@@ -71,7 +90,9 @@ const archived=(await(await req("/api/archives","GET",undefined,owner)).json())[
 await assertStatus(req("/api/restore","POST",{id:archived.id,version:archived.version},owner),200);
 await assertStatus(req("/api/records/fin/"+row.id,"DELETE",{version:archived.version+1},owner),200);
 const pubX=await req("/api/excel"),privX=await req("/api/excel?scope=private","GET",undefined,owner);assert.equal(pubX.status,200);assert.equal(privX.status,200);
-fs.writeFileSync("/tmp/sallac-public-test.xlsx",Buffer.from(await pubX.arrayBuffer()));fs.writeFileSync("/tmp/sallac-private-test.xlsx",Buffer.from(await privX.arrayBuffer()));assert(bucket.size>=7);
+const pubBytes=Buffer.from(await pubX.arrayBuffer()),privBytes=Buffer.from(await privX.arrayBuffer());
+for(const x of [pubBytes,privBytes]){assert(!x.includes(Buffer.from('name="Prestamos"')));assert(!x.includes(Buffer.from('name="Fondo prestamo"')));assert(!x.includes(Buffer.from("Fondo de préstamo - saldo")));}
+fs.writeFileSync("/tmp/sallac-public-test.xlsx",pubBytes);fs.writeFileSync("/tmp/sallac-private-test.xlsx",privBytes);assert(bucket.size>=7);
 await assertStatus(req("/api/security/lock","POST",{},owner),200);
 await assertStatus(req("/api/archives","GET",undefined,owner),403);
 assert.equal((await(await req("/api/data","GET",undefined,owner)).json()).rows.some(r=>r.module==="loans"||r.data.dni),false);
@@ -89,7 +110,7 @@ await assertStatus(req("/api/backup-sync/next","POST",{}),403);
 const pairing=await (await assertStatus(req("/api/drive-backup/pair","POST",{},owner),200)).json();assert.match(pairing.token,/^[a-f0-9]{64}$/);
 const encoded=Buffer.from("%PDF-1.7\nTest document").toString("base64");
 await assertStatus(req("/api/records/receipts","POST",{fecha:"2026-12-29",concepto:"Recibo de prueba",monto:"25.00",archivo:{mime:"application/pdf",base64:encoded}},owner),200);
-const receiptKey=[...bucket.keys()].find(k=>k.startsWith("docs/"));assert(receiptKey);
+const receiptKey=[...bucket.keys()].find(k=>k.startsWith("docs/")&&k!=="docs/11111111-1111-4111-8111-111111111111");assert(receiptKey);
 failCapture=true;
 const outage=await(await assertStatus(req("/api/records/fin","POST",{...txn,concepto:"Exact snapshot before retry"},owner),200)).json();assert.equal(outage.backup,"pending");
 const pending=sqlite.prepare("SELECT id FROM backup_jobs WHERE status='pending' ORDER BY created_at DESC LIMIT 1").get();assert(pending);
@@ -104,7 +125,11 @@ while(jobs<100){
  const dbEntry=j.files.find(x=>x.name==="base-de-datos.json");
  assert(dbEntry);const response=await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key="+encodeURIComponent(dbEntry.key)),200);const data=await response.json();
  assert.equal(data.job_id,j.id);assert(!data.tables.private_credentials.some(x=>"digest" in x||"salt" in x));assert(!("private_sessions" in data.tables));
- if(data.tables.records.some(x=>x.id==="historical-auqui"))sawLegacy=true;
+ if(["historical-auqui","historical-attendance","historical-loan","historical-fund","historical-archived-loan"].every(id=>data.tables.records.some(x=>x.id===id))){
+  sawLegacy=true;assert(j.files.some(f=>f.key==="docs/11111111-1111-4111-8111-111111111111"));
+  const historicBook=j.files.find(f=>f.name==="tesoreria.xlsx");const bytes=Buffer.from(await (await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key="+encodeURIComponent(historicBook.key)),200)).arrayBuffer());
+  assert(bytes.includes(Buffer.from('name="Prestamos"'))&&bytes.includes(Buffer.from('name="Fondo prestamo"')));
+ }
  if(j.id===pending.id){sawPending=true;assert(data.tables.records.some(x=>JSON.parse(x.data).concepto==="Exact snapshot before retry"));assert(!data.tables.records.some(x=>JSON.parse(x.data).concepto==="Later movement"));}
  if(j.files.some(f=>f.key===receiptKey)){sawReceipt=true;const b=await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key="+encodeURIComponent(receiptKey)),200);assert.equal(Buffer.from(await b.arrayBuffer()).toString("base64"),encoded);}
  await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key=docs/not-authorized"),403);

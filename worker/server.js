@@ -84,7 +84,7 @@ async function handle(req,env){
  }
  if(p==="/api/archives"&&method==="GET"){
  if(!auth.admin)return fail("Acceso reservado.",403);
- const r=await dbRows(env,"SELECT id,module,data,updated_at,version FROM records WHERE archived=1 AND module NOT IN ('attendance','auqui') ORDER BY updated_at DESC LIMIT 300");
+ const r=await dbRows(env,"SELECT id,module,data,updated_at,version FROM records WHERE archived=1 AND module NOT IN ('attendance','auqui','loans','fondo') ORDER BY updated_at DESC LIMIT 300");
  return js(r.map(x=>({...x,data:JSON.parse(x.data)})));
  }
  if(p==="/api/restore"&&method==="POST"){
@@ -92,14 +92,12 @@ async function handle(req,env){
  const d=await req.json(),record=await env.DB.prepare("SELECT * FROM records WHERE id=? AND archived=1").bind(String(d.id||"")).first();
  if(!record||record.version!==d.version)return fail("Registro no encontrado o actualizado.",409);
  if(RETIRED.has(record.module))return fail("Módulo histórico retirado.",409);
- const data=JSON.parse(record.data);
- if(["attendance","loans"].includes(record.module)&&!await env.DB.prepare("SELECT id FROM records WHERE id=? AND module='players' AND archived=0").bind(data.jugador).first())return fail("Restaura primero al jugador vinculado.",409);
  let job;try{job=await backupMutation(env,[env.DB.prepare("INSERT INTO audit(actor,action,module,record_id,after_data,created_at) SELECT ?,?,?,?,?,? FROM records WHERE id=? AND archived=1 AND version=?").bind(auth.email,"Restaurar",record.module,record.id,record.data,now(),record.id,d.version),env.DB.prepare("UPDATE records SET archived=0,version=version+1,updated_at=? WHERE id=? AND archived=1 AND version=?").bind(now(),record.id,d.version)],"Restaurar "+record.module);if(!job.results[1].meta.changes)return fail("Registro actualizado.",409);}catch(e){return fail("El registro entra en conflicto con otro registro activo.",409);}
  return js(await saved(env,job.id));
  }
  if(p==="/api/audit"&&method==="GET"){if(!auth.admin)return fail("Acceso reservado.",403);return js(await dbRows(env,"SELECT id,actor,action,module,record_id,created_at FROM audit ORDER BY id DESC LIMIT 300"));}
  const file=p.match(/^\/api\/file\/([a-z0-9-]+)$/);
- if(file&&method==="GET"){if(!auth.admin)return fail("Documento privado.",403);const row=await env.DB.prepare("SELECT data FROM records WHERE id=? AND archived=0").bind(file[1]).first();if(!row)return fail("Archivo no encontrado.",404);const f=JSON.parse(row.data).archivo;if(!f)return fail("Archivo no encontrado.",404);const object=await env.BUCKET.get(f.key);if(!object)return fail("Archivo no encontrado.",404);return new Response(object.body,{headers:{...HEADERS,"Content-Type":f.mime,"Content-Disposition":'attachment; filename="comprobante.'+f.ext+'"',"Content-Security-Policy":"default-src 'none'"}});}
+ if(file&&method==="GET"){if(!auth.admin)return fail("Documento privado.",403);const row=await env.DB.prepare("SELECT data FROM records WHERE id=? AND archived=0 AND module NOT IN ('attendance','auqui','loans','fondo')").bind(file[1]).first();if(!row)return fail("Archivo no encontrado.",404);const f=JSON.parse(row.data).archivo;if(!f)return fail("Archivo no encontrado.",404);const object=await env.BUCKET.get(f.key);if(!object)return fail("Archivo no encontrado.",404);return new Response(object.body,{headers:{...HEADERS,"Content-Type":f.mime,"Content-Disposition":'attachment; filename="comprobante.'+f.ext+'"',"Content-Security-Policy":"default-src 'none'"}});}
  const match=p.match(/^\/api\/records\/([a-z]+)(?:\/([a-z0-9-]+))?$/);
  if(match){
  const [,m,id]=match;if(!Object.hasOwn(MODULES,m)||RETIRED.has(m))return fail("Módulo no encontrado",404);
@@ -113,9 +111,7 @@ async function handle(req,env){
  let data;
  if(method!=="DELETE"){
  try{data=validate(m,input);if(m==="players"&&!auth.admin){const old=prior?JSON.parse(prior.data):{};data.dni=old.dni||"";data.telefono=old.telefono||"";}
- if(["attendance","loans"].includes(m)){let player=await env.DB.prepare("SELECT id FROM records WHERE id=? AND module='players' AND archived=0").bind(data.jugador).first();if(!player)throw Error("Selecciona un jugador registrado.");}
- if(m==="attendance"){let dup=await env.DB.prepare("SELECT id FROM records WHERE module='attendance' AND archived=0 AND json_extract(data,'$.jugador')=? AND json_extract(data,'$.fecha')=? AND id<>?").bind(data.jugador,data.fecha,rid).first();if(dup)throw Error("Ya existe una asistencia para este jugador y fecha.");}
- if(m==="receipts"||m==="fondo"||m==="fin"){
+ if(m==="receipts"||m==="fin"){
  if(prior) data.archivo=JSON.parse(prior.data).archivo;
  if(input.archivo){if(!auth.admin)throw Error("Solo el administrador puede adjuntar documentos.");const f=input.archivo;
  if(!["image/jpeg","image/png","application/pdf"].includes(f.mime)||typeof f.base64!=="string"||f.base64.length>7e6)throw Error("Archivo inválido (JPG, PNG o PDF, máximo 5 MB).");
@@ -128,7 +124,7 @@ async function handle(req,env){
  }
  }catch(e){return fail(e.message);}
  }
- if(method==="DELETE"&&m==="players"){const linked=await env.DB.prepare("SELECT id FROM records WHERE archived=0 AND module IN ('attendance','loans') AND json_extract(data,'$.jugador')=? LIMIT 1").bind(id).first();if(linked)return fail("El jugador tiene registros vinculados. Marca su estado Inactivo.",409);}
+
  let job;if(method==="POST")job=await backupMutation(env,[env.DB.prepare("INSERT INTO records(id,module,data,created_at,updated_at) VALUES(?,?,?,?,?)").bind(rid,m,JSON.stringify(data),t,t),env.DB.prepare("INSERT INTO audit(actor,action,module,record_id,after_data,created_at) VALUES(?,?,?,?,?,?)").bind(auth.email,"Crear",m,rid,JSON.stringify(data),t)],"Crear "+m);
  else {const a=method==="DELETE"?"Archivar":"Editar",after=method==="DELETE"?null:JSON.stringify(data);
  job=await backupMutation(env,[env.DB.prepare("INSERT INTO audit(actor,action,module,record_id,before_data,after_data,created_at) SELECT ?,?,?,?,?,?,? FROM records WHERE id=? AND version=? AND archived=0").bind(auth.email,a,m,rid,prior.data,after,t,id,input.version),env.DB.prepare("UPDATE records SET data=?, archived=?, updated_at=?,version=version+1 WHERE id=? AND version=? AND archived=0").bind(after??prior.data,method==="DELETE"?1:0,t,id,input.version)],a+" "+m);
