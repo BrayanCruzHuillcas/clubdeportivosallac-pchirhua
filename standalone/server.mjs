@@ -14,6 +14,7 @@ const sql=new DatabaseSync(path.join(DATA,"club.sqlite"));sql.exec("PRAGMA journ
 if(!sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='records'").get()){sql.exec("BEGIN");try{sql.exec(readFileSync(new URL("../drizzle/0000_initial.sql",import.meta.url),"utf8").replaceAll("--> statement-breakpoint",""));sql.exec("COMMIT");}catch(e){sql.exec("ROLLBACK");throw e;}}
 
 if(!sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='private_credentials'").get()){sql.exec("BEGIN");try{sql.exec(readFileSync(new URL("../drizzle/0001_private_security.sql",import.meta.url),"utf8").replaceAll("--> statement-breakpoint",""));sql.exec("COMMIT");}catch(e){sql.exec("ROLLBACK");throw e;}}
+if(!sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='backup_jobs'").get()){sql.exec("BEGIN");try{sql.exec(readFileSync(new URL("../drizzle/0002_backups.sql",import.meta.url),"utf8").replaceAll("--> statement-breakpoint",""));sql.exec("COMMIT");}catch(e){sql.exec("ROLLBACK");throw e;}}
 sql.exec("CREATE TABLE IF NOT EXISTS local_accounts(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,hash TEXT NOT NULL); CREATE TABLE IF NOT EXISTS local_sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS local_attempts(key TEXT PRIMARY KEY,count INTEGER NOT NULL,until INTEGER NOT NULL);");
 const hex=b=>b.toString("hex"),digest=s=>createHash("sha256").update(s).digest("hex");
 function passHash(password,salt){return hex(scryptSync(password,salt,64,{N:32768,r:8,p:1,maxmem:64*1024*1024}));}
@@ -25,8 +26,8 @@ if(!sql.prepare("SELECT 1 FROM club_admin").get()){
 }
 const wrap=(query,params=[])=>({query,params,bind(...p){return wrap(query,p)},async all(){return{results:sql.prepare(query).all(...params)}},async first(){return sql.prepare(query).get(...params)||null},async run(){return{meta:{changes:Number(sql.prepare(query).run(...params).changes)}}}});
 const bucketDir=path.join(DATA,"bucket");mkdirSync(bucketDir,{recursive:true,mode:0o700});
-function objPath(k){if(!/^(docs|excel)\/[a-zA-Z0-9.-]+$/.test(k))throw Error("Clave de archivo inválida.");return path.join(bucketDir,k);}
-const env={LOCAL_AUTH:true,DB:{prepare:q=>wrap(q),async batch(q){sql.exec("BEGIN IMMEDIATE");try{const result=q.map(x=>({meta:{changes:Number(sql.prepare(x.query).run(...x.params).changes)}}));sql.exec("COMMIT");return result;}catch(e){sql.exec("ROLLBACK");throw e;}}},BUCKET:{async put(k,v){const f=objPath(k),dir=path.dirname(f);mkdirSync(dir,{recursive:true,mode:0o700});const tmp=f+"."+randomUUID()+".tmp";await writeFile(tmp,v,{mode:0o600});await rename(tmp,f);},async get(k){const f=objPath(k);return existsSync(f)?{body:await readFile(f)}:null;},async list(){const p=path.join(bucketDir,"excel");return {objects:existsSync(p)?readdirSync(p).filter(x=>x.endsWith(".xlsx")).map(x=>({key:"excel/"+x,uploaded:statSync(path.join(p,x)).mtime,size:statSync(path.join(p,x)).size})):[]};}}};
+function objPath(k){if(!(/^(docs|excel)\/[a-zA-Z0-9.-]+$/.test(k)||/^backup\/[a-f0-9-]{36}\/(base-de-datos.json|tesoreria.xlsx|manifest.json)$/.test(k)))throw Error("Clave de archivo inválida.");return path.join(bucketDir,k);}
+const env={LOCAL_AUTH:true,DB:{prepare:q=>wrap(q),async batch(q){sql.exec("BEGIN IMMEDIATE");try{const result=q.map(x=>({meta:{changes:Number(sql.prepare(x.query).run(...x.params).changes)}}));sql.exec("COMMIT");return result;}catch(e){sql.exec("ROLLBACK");throw e;}}},BUCKET:{async put(k,v){const f=objPath(k),dir=path.dirname(f);mkdirSync(dir,{recursive:true,mode:0o700});const tmp=f+"."+randomUUID()+".tmp";await writeFile(tmp,v,{mode:0o600});await rename(tmp,f);},async get(k){const f=objPath(k);return existsSync(f)?{body:await readFile(f)}:null;},async list(opts={}){const prefix=opts.prefix||"excel/";const p=path.join(bucketDir,prefix);return {objects:existsSync(p)?readdirSync(p).filter(x=>statSync(path.join(p,x)).isFile()).map(x=>({key:prefix+x,uploaded:statSync(path.join(p,x)).mtime,size:statSync(path.join(p,x)).size})):[],truncated:false};}}};
 const headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"same-origin"};
 function response(body,status=200,extra={}){return new Response(body,{status,headers:{...headers,...extra}})}
 function redirect(to="/",extra={}){return response("",303,{Location:to,...extra})}
@@ -38,7 +39,7 @@ function loginPage(error=""){return response('<!doctype html><html lang="es"><me
 async function body(req){const parts=[];let size=0;for await(const c of req){size+=c.length;if(size>8*1024*1024)throw Error("Solicitud demasiado grande.");parts.push(c);}return Buffer.concat(parts);}
 async function route(req){
  const url=new URL(req.url,origin),u=user(req),method=req.method;
- if(method!=="GET"&&req.headers.origin!==origin.origin)return response("Origen no autorizado",403);
+ if(method!=="GET"&&!url.pathname.startsWith("/api/backup-sync/")&&req.headers.origin!==origin.origin)return response("Origen no autorizado",403);
  if(url.pathname==="/auth/login"){
  if(method==="GET")return loginPage();if(method!=="POST")return response("Método no permitido",405);
  const input=new URLSearchParams((await body(req)).toString()),email=(input.get("email")||"").toLowerCase().trim(),pw=input.get("password")||"";

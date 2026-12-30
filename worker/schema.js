@@ -10,6 +10,8 @@ const MODULES={
  sales:{title:"Ventas y actividades",sheet:"Actividades",public:false,fields:[["fecha","Fecha","date"],["nombre","Cliente","text"],["concepto","Actividad","text"],["tipo","Tipo de plato","select",["Normal","Oferta","Otro"]],["cantidad","Cantidad","int"],["monto","Precio unitario","money"],["estado","Forma de pago","select",["Yape","Efectivo","Pendiente"]]],columns:["fecha","nombre","concepto","tipo","cantidad","monto","total","estado"]},
  receipts:{title:"Comprobantes",sheet:"Comprobantes",public:false,fields:[["fecha","Fecha","date"],["concepto","Descripción / concepto","text"],["monto","Monto (S/)","money0"],["archivo","Imagen o PDF","file"]],columns:["fecha","concepto","monto","archivo"]},
 };
+const RETIRED=new Set(["attendance","auqui"]);
+const ACTIVE_MODULES=Object.keys(MODULES).filter(m=>!RETIRED.has(m));
 const PRIVATE=new Set(["dni","telefono","archivo"]);
 const MONEY=new Set(["monto","total","abonado","pendiente"]);
 const label=(m,k)=>MODULES[m].fields.find(f=>f[0]===k)?.[1]||({total:"Total (S/)",pendiente:"Pendiente (S/)",estado:"Estado"})[k]||k;

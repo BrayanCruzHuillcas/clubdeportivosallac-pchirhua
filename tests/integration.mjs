@@ -5,7 +5,7 @@ import worker from "../dist/server/index.js";
 const sqlite=new DatabaseSync(":memory:");
 for(const file of fs.readdirSync("drizzle").filter(f=>f.endsWith(".sql")).sort())sqlite.exec(fs.readFileSync("drizzle/"+file,"utf8").replaceAll("--> statement-breakpoint",""));
 const wrap=(sql,params=[])=>({bind(...p){return wrap(sql,p)},async all(){return {results:sqlite.prepare(sql).all(...params)}},async first(){return sqlite.prepare(sql).get(...params)||null},async run(){return {meta:{changes:Number(sqlite.prepare(sql).run(...params).changes)}}}});
-const bucket=new Map(),env={DB:{prepare:sql=>wrap(sql),async batch(q){sqlite.exec("BEGIN");try{const r=[];for(const x of q)r.push(await x.run());sqlite.exec("COMMIT");return r}catch(e){sqlite.exec("ROLLBACK");throw e}}},BUCKET:{async put(k,v){bucket.set(k,v)},async get(k){return bucket.has(k)?{body:bucket.get(k)}:null},async list(){return {objects:[...bucket].map(([key,v])=>({key,uploaded:new Date(),size:v.length}))}}}};
+let failCapture=false;const bucket=new Map(),env={DB:{prepare:sql=>wrap(sql),async batch(q){sqlite.exec("BEGIN");try{const r=[];for(const x of q)r.push(await x.run());sqlite.exec("COMMIT");return r}catch(e){sqlite.exec("ROLLBACK");throw e}}},BUCKET:{async put(k,v){if(failCapture&&k.startsWith("backup/"))throw Error("Test R2 outage");bucket.set(k,v)},async get(k){return bucket.has(k)?{body:bucket.get(k)}:null},async list(opts={}){return {objects:[...bucket].filter(([key])=>key.startsWith(opts.prefix||"")).map(([key,v])=>({key,uploaded:new Date(),size:v.length})),truncated:false}}}};
 const owner={id:"owner123",email:"owner@test.example"},editor={id:"editor123",email:"editor@test.example"};
 const cookies=new Map();
 async function req(path,method="GET",body,who,origin="https://test.example"){let headers={};if(who){headers["oai-authenticated-user-id"]=who.id;headers["oai-authenticated-user-email"]=who.email;if(cookies.has(who.id))headers.Cookie=cookies.get(who.id);}if(method!=="GET"){headers.Origin=origin;headers["Content-Type"]="application/json";}const response=await worker.fetch(new Request("https://test.example"+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),env);if(who&&response.headers.has("Set-Cookie"))cookies.set(who.id,response.headers.get("Set-Cookie").split(";")[0]);return response;}
@@ -42,8 +42,14 @@ let admin=await(await req("/api/data","GET",undefined,owner)).json();
 assert.equal(admin.rows.find(r=>r.module==="players").data.dni,"12345678");
 const player=admin.rows.find(r=>r.module==="players");
 await assertStatus(req("/api/records/loans","POST",{fecha:"2026-12-29",jugador:player.id,concepto:"Prueba",monto:"40",abonado:"10"},owner),200);
-await assertStatus(req("/api/records/attendance","POST",{fecha:"2026-12-29",jugador:player.id,estado:"Presente"},owner),200);
-await assertStatus(req("/api/records/attendance","POST",{fecha:"2026-12-29",jugador:player.id,estado:"Presente"},owner),400);
+// Legacy rows must remain recoverable but never accessible in retired modules.
+sqlite.prepare("INSERT INTO records(id,module,data,created_at,updated_at) VALUES(?,?,?,?,?)").run("historical-attendance","attendance",JSON.stringify({fecha:"2026-12-29",jugador:player.id,estado:"Presente"}),new Date().toISOString(),new Date().toISOString());
+sqlite.prepare("INSERT INTO records(id,module,data,created_at,updated_at) VALUES(?,?,?,?,?)").run("historical-auqui","auqui",JSON.stringify({fecha:"2026-12-29",tipo:"Ingreso",concepto:"Histórico",categoria:"Fondo recibido",monto:1234}),new Date().toISOString(),new Date().toISOString());
+await assertStatus(req("/api/records/attendance","POST",{fecha:"2026-12-29",jugador:player.id,estado:"Presente"},owner),404);
+await assertStatus(req("/api/records/auqui","POST",{},owner),404);
+await assertStatus(req("/api/excel?module=auqui"),404);
+const hidden=await(await req("/api/data","GET",undefined,owner)).json();assert(!hidden.rows.some(r=>["attendance","auqui"].includes(r.module)));assert(!("auqui" in hidden.summary));
+
 assert.equal((await(await req("/api/data")).json()).rows.some(r=>r.module==="loans"),false);
 await assertStatus(req("/api/grants","POST",{email:editor.email,modules:["fin"]},owner),200);
 await assertStatus(req("/api/records/fin","POST",txn,editor),403);
@@ -77,4 +83,34 @@ await assertStatus(req("/api/security/change","POST",{current:privatePass,passwo
 sqlite.prepare("UPDATE private_sessions SET expires_at=0 WHERE user_id=?").run(owner.id);
 await assertStatus(req("/api/excel?scope=private","GET",undefined,owner),403);
 await assertStatus(req("/api/security/unlock","POST",{password:privatePass+" updated"},owner),200);
-console.log("PASS: step-up enrollment, lockout, session expiry, change key, private redaction, module exports,  public reads, admin activation, permissions, revocation, CSRF, validation, cent arithmetic, privacy, duplicate attendance, version conflict, archival, Excel snapshots");
+// Complete backups: verify retired data, archived records, document bytes and atomic outbox retry.
+await assertStatus(req("/api/drive-backup/status"),403);
+await assertStatus(req("/api/backup-sync/next","POST",{}),403);
+const pairing=await (await assertStatus(req("/api/drive-backup/pair","POST",{},owner),200)).json();assert.match(pairing.token,/^[a-f0-9]{64}$/);
+const encoded=Buffer.from("%PDF-1.7\nTest document").toString("base64");
+await assertStatus(req("/api/records/receipts","POST",{fecha:"2026-12-29",concepto:"Recibo de prueba",monto:"25.00",archivo:{mime:"application/pdf",base64:encoded}},owner),200);
+const receiptKey=[...bucket.keys()].find(k=>k.startsWith("docs/"));assert(receiptKey);
+failCapture=true;
+const outage=await(await assertStatus(req("/api/records/fin","POST",{...txn,concepto:"Exact snapshot before retry"},owner),200)).json();assert.equal(outage.backup,"pending");
+const pending=sqlite.prepare("SELECT id FROM backup_jobs WHERE status='pending' ORDER BY created_at DESC LIMIT 1").get();assert(pending);
+assert(sqlite.prepare("SELECT count(*) AS n FROM backup_rows WHERE job_id=?").get(pending.id).n>0);
+failCapture=false;
+await assertStatus(req("/api/records/fin","POST",{...txn,concepto:"Later movement"},owner),200);
+async function sync(p,method="GET",body,token=pairing.token){return worker.fetch(new Request("https://test.example"+p,{method,headers:{"X-Sallac-Backup-Key":token,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);}
+await assertStatus(sync("/api/backup-sync/next","POST",{},"0".repeat(64)),403);
+let jobs=0,sawReceipt=false,sawPending=false,sawLegacy=false;
+while(jobs<100){
+ const j=(await(await assertStatus(sync("/api/backup-sync/next","POST",{}),200)).json()).job;if(!j)break;
+ const dbEntry=j.files.find(x=>x.name==="base-de-datos.json");
+ assert(dbEntry);const response=await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key="+encodeURIComponent(dbEntry.key)),200);const data=await response.json();
+ assert.equal(data.job_id,j.id);assert(!data.tables.private_credentials.some(x=>"digest" in x||"salt" in x));assert(!("private_sessions" in data.tables));
+ if(data.tables.records.some(x=>x.id==="historical-auqui"))sawLegacy=true;
+ if(j.id===pending.id){sawPending=true;assert(data.tables.records.some(x=>JSON.parse(x.data).concepto==="Exact snapshot before retry"));assert(!data.tables.records.some(x=>JSON.parse(x.data).concepto==="Later movement"));}
+ if(j.files.some(f=>f.key===receiptKey)){sawReceipt=true;const b=await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key="+encodeURIComponent(receiptKey)),200);assert.equal(Buffer.from(await b.arrayBuffer()).toString("base64"),encoded);}
+ await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key=docs/not-authorized"),403);
+ await assertStatus(sync("/api/backup-sync/ack","POST",{id:j.id,folder_id:"test-folder-123456"}),200);jobs++;
+}
+assert(jobs>5&&sawReceipt&&sawPending&&sawLegacy);assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM backup_jobs WHERE status!='synced'").get().n,0);
+await assertStatus(req("/api/drive-backup/revoke","POST",{},owner),200);await assertStatus(sync("/api/backup-sync/next","POST",{}),403);
+console.log("PASS: transactional full backup, retired history preservation, immutable documents, retry exact snapshot, sync authentication and acknowledgements");
+console.log("PASS: step-up enrollment, lockout, session expiry, change key, private redaction, module exports,  public reads, admin activation, permissions, revocation, CSRF, validation, cent arithmetic, privacy, retired module controls, version conflict, archival, Excel snapshots");

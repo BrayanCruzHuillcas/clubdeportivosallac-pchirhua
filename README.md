@@ -1,5 +1,5 @@
 # Club Deportivo Sallac · Pchirhua
-**Desarrollado por Brayan Cruz · Versión 2.0**
+**Desarrollado por Brayan Cruz · Versión 3.0**
 
 Portal público: https://clubdeportivosallac-pchirhua.nl0.net
 
@@ -9,9 +9,10 @@ Sistema web de transparencia, tesorería y gestión deportiva. Conserva el escud
 - Tesorería: ingresos/egresos, monto unitario × cantidad, historial, filtros, balance por mes, impresión/PDF y enlace para compartir.
 - Apoyos y patrocinadores: registro público independiente; cuando se recibe efectivo debe registrarse en tesorería para reflejarlo en el saldo. Evita duplicación contable.
 - Jugadores: plantel público sin DNI ni teléfono; datos personales solo administrador.
-- Asistencia, préstamos a jugadores y ventas de actividades: privados, con permisos por módulo; abonos, pendiente y cobro calculados.
-- Fondo préstamo y Auquibamba: presupuestos separados con ingresos y egresos reales (no se presume el efectivo inicial). Los montos fijos originales eran referencias de interfaz, no transacciones verificables.
-- Comprobantes JPG/PNG/PDF privados; fondos pueden incluir documento si se registra como administrador.
+- Préstamos a jugadores y ventas de actividades: privados, con permisos por módulo; abonos, pendiente y cobro calculados.
+- Fondo préstamo: presupuesto separado con ingresos y egresos reales (no se presume el efectivo inicial). Los montos fijos originales eran referencias de interfaz, no transacciones verificables.
+- Comprobantes JPG/PNG/PDF privados; fondos y tesorería pueden incluir documento si se registra como administrador.
+- Auquibamba y Asistencia se retiraron de la navegación, consultas, permisos nuevos y edición. Los registros, auditoría, archivos y esquemas antiguos se conservan en la copia histórica privada y nunca se eliminan.
 - Administración exclusiva: activación única por clave de alta entropía con cuenta autenticada, autorización/revocación individual por correo, auditoría y archivado.
 - Excel público y privado XLSX generado en el momento a partir de la base; copia privada versionada en R2 tras cada modificación. Abrir el Excel descargado no cambia la base, que sigue siendo fuente de verdad.
 
@@ -25,6 +26,18 @@ Sistema web de transparencia, tesorería y gestión deportiva. Conserva el escud
 
 ## Uso de los informes
 Los indicadores por módulo responden a la búsqueda, estado/tipo, categoría/posición y rango de fechas. Se puede ordenar por fecha, importe o nombre y abrir el detalle de un registro. La tabla muestra 15 filas por página. El Excel del módulo contiene todos sus registros autorizados, no únicamente la página o selección filtrada; el Excel general conserva los módulos públicos.
+
+## Respaldo integral y Google Drive (v3.0)
+Cada registro creado, editado, archivado o restaurado y cada cambio de permisos crea una copia lógica exacta junto a la transacción en D1. La cola y las filas de la copia se conservan hasta generar los objetos inmutables en el bucket privado. Cuando R2 está disponible se genera un JSON con registros activos y archivados, auditoría completa, administrador y permisos; un XLSX histórico; y un manifiesto de los comprobantes de R2. Los documentos originales e históricos se incluyen por referencia inmutable y se copian una vez por ID en Drive. No se exportan hashes/sales de claves ni tokens de sesión, claves de sincronización o credenciales locales: al recuperar datos se configuran accesos nuevos. El JSON es una copia lógica restaurable, no una imagen física de D1.
+
+### Configuración inicial (una vez, propietario de la carpeta)
+1. Restringe la carpeta destinada a respaldos a solo el propietario (sin acceso por enlace, dominio, colaboradores o grupos). No se envía nada a una carpeta compartida. Conserva los documentos existentes.
+2. Inicia sesión en el sistema con la cuenta administradora, desbloquea el área privada, abre Administración → Respaldo integral a Google Drive → Vincular Google Drive. Copia la clave de sincronización (64 caracteres) y guárdala en privado. Se genera una primera copia completa al vincular.
+3. Descarga el instalador `integrations/google-drive/Code.gs` desde el mismo panel o GitHub. Abre https://script.google.com/ con la cuenta propietaria de la carpeta, crea un nuevo proyecto y pega el código. No lo publiques como aplicación web. En Configuración del proyecto → Propiedades del script añade `SALLAC_BACKUP_KEY` (clave generada) y `SALLAC_FOLDER_ID` (ID de la carpeta, no URL). No pegues la clave en el código.
+4. Guarda, selecciona la función `instalarRespaldo` y ejecútala. Revisa y acepta los permisos de Drive y peticiones web de tu propio script. El instalador realiza una primera sincronización y un activador cada cinco minutos. El script verifica privacidad, tamaño/integridad de archivos, conserva las copias existentes y no confirma una copia hasta completar sus archivos.
+5. Verifica la carpeta «Respaldos - Sallac», con una subcarpeta fechada por movimiento, y «Comprobantes - Sallac», con los originales referenciados por todos los manifiestos. Administración muestra "En servidor" o "En Drive" según confirmación. Si falla Drive, los trabajos quedan pendientes y se reintentan. Rotar la clave o desvincular no borra datos; actualiza la propiedad si rotas.
+6. El activador consume cuotas de Google Apps Script y Drive. Si se alcanza un límite, comprueba Ejecuciones y el espacio disponible; la copia transaccional se mantiene en el servidor, sin eliminación automática. Los respaldos completos crecen con el historial, revisa capacidad de D1/R2 y Drive. Evita compartir o borrar carpetas de respaldos.
+7. Para recuperar, descarga una subcarpeta fechada y la carpeta de comprobantes. Usa `scripts/restore_backup.py` para verificar y reconstruir una base SQLite **nueva**, sin sobrescribir una existente. Las credenciales privadas deben configurarse de nuevo; para migrar a servidor independiente, vincula la cuenta admin local antes de servir los datos. No ejecutes recuperación directamente en producción.
 
 ## Arquitectura
 Worker Cloudflare (ESM) o servidor Node.js 24 con SQLite y almacenamiento local persistente, D1 SQLite persistente y R2 privado. Roles comprobados en todas las API. Importes en céntimos enteros. Mutaciones y auditoría se registran mediante lote transaccional. Versionado optimista en ediciones; archivos privados sin URL pública; cadenas Excel como celdas de texto, no fórmulas. Las tablas iniciales se crean mediante migración. Visitantes anónimos reciben datos explícitamente públicos. El proveedor de identidad del alojamiento valida al usuario; nunca confiar en esos encabezados fuera de su proxy autenticado.

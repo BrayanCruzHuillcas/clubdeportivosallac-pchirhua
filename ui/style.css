@@ -24,3 +24,26 @@ footer{color:#65778a;font-size:12px;border-top:1px solid var(--line);padding:18p
 :focus-visible{outline:3px solid #d97d10;outline-offset:2px}button:disabled{cursor:not-allowed}
 @media(max-width:750px){aside{width:265px}.topbar{gap:10px;padding:10px 12px}.breadcrumb{font-size:12px}.account{gap:7px;flex-wrap:wrap;justify-content:flex-end}.account .role{font-size:10px}.filters{gap:8px;padding:10px}.filters label{min-width:100px;flex-basis:125px}.filters .search-field{flex-basis:100%}.detail-grid{grid-template-columns:1fr}.pagination{justify-content:center}footer{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+
+/* Sallac 3.0 / football treasury: readable, responsive and restrained. */
+:root{--paper:#edf2f6;--ink:#152d42;--nav:#052e55;--orange:#ff9a19;--field:#0c7056}
+body{background:radial-gradient(ellipse at 90% 4%,#dce9ec 0,transparent 36rem),var(--paper);font-size:15px}
+.pitch.hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(112deg,#052c50 0%,#07517c 59%,#075f60 100%);border-bottom-color:#ffa329;min-height:178px}
+.pitch.hero::before{content:"";position:absolute;z-index:-1;right:-35px;top:-56px;width:50%;height:320px;border:1px solid #ffffff24;border-radius:6px;transform:rotate(-13deg);background:linear-gradient(90deg,transparent 49.6%,#ffffff25 49.6%,#ffffff25 50.4%,transparent 50.4%),repeating-linear-gradient(90deg,#ffffff03 0 32px,#ffffff08 32px 64px)}
+.pitch.hero::after{content:"";position:absolute;z-index:-1;right:15%;top:32%;width:90px;height:90px;border:1px solid #ffffff21;border-radius:50%}
+.pitch.hero img{filter:drop-shadow(0 5px 8px #0003)}
+.card,.stat{background:linear-gradient(165deg,#fff,#fdfefe);box-shadow:0 3px 12px #183d5c09}
+.stat{position:relative;border-top-width:3px;overflow:hidden}.stat::after{content:"";position:absolute;right:-34px;bottom:-33px;width:104px;height:104px;border:1px solid #264e6b0c;border-radius:50%;pointer-events:none}
+.stat.green{background:linear-gradient(150deg,#ffffff,#eaf8f1)}.stat.red{background:linear-gradient(150deg,#ffffff,#fff1ef)}.stat.orange{background:linear-gradient(150deg,#ffffff,#fff7e9)}
+.quick button,.quick a,.nav-item,.primary,.secondary,.small-btn,.category-item{transition:background-color .14s ease,border-color .14s ease,box-shadow .14s ease,transform .14s ease}
+.quick button:hover,.category-item:hover{background:#eaf4f9;border-color:#8fb5d2;box-shadow:0 2px 10px #12456813;transform:translateY(-1px)}
+.quick button:focus-visible,.category-item:focus-visible{outline:3px solid #bd6800;outline-offset:2px}
+.card-head h2{font-size:17px}.section-label,.filters label{font-size:13px}
+.financial-focus{margin:20px 0}.category-bars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.category-item{display:block;text-align:left;width:100%;padding:12px 14px;border:1px solid var(--line);background:#f8fafc;border-radius:10px;color:var(--ink)}
+.category-caption{display:flex;justify-content:space-between;gap:10px;font-size:13px;align-items:center;margin-bottom:8px}.category-caption strong{font-variant-numeric:tabular-nums}
+.category-track{height:8px;background:#e4ebf1;border-radius:12px;overflow:hidden}.category-track span{height:100%;display:block;border-radius:12px;background:linear-gradient(90deg,#095c8a,#189377)}
+.backup-panel{margin:18px 0 22px;border-left:4px solid #27826a}.backup-panel .stats{margin-top:15px}.backup-panel details{margin:15px 0;background:#eef5f8;border-radius:9px;padding:12px 15px}.backup-panel summary{cursor:pointer;font-weight:650}.backup-panel ol{padding-left:23px;line-height:1.8}
+@media(max-width:750px){.pitch.hero{min-height:160px}.category-bars{grid-template-columns:1fr}.category-caption{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

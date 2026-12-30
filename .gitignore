@@ -5,3 +5,5 @@ data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+backup-export/
+restored-backup/
