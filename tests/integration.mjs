@@ -15,7 +15,11 @@ const appManifest=await (await assertStatus(req("/manifest.webmanifest"),200)).j
 const dal=await (await assertStatus(req("/.well-known/assetlinks.json"),200)).json();assert.equal(dal[0].target.package_name,"pe.clubdeportivosallac.pchirhua");assert.match(dal[0].target.sha256_cert_fingerprints[0],/^([A-F0-9]{2}:){31}[A-F0-9]{2}$/);
 await assertStatus(req("/icons/club-192.png"),200);await assertStatus(req("/icons/club-512.png"),200);
 const apk=await assertStatus(req("/descargar-app"),302);assert(apk.headers.get("Location").endsWith("/android/release/CD-Sallac.apk"));
-const front=await (await req("/app.js")).text();assert(front.includes('href="/descargar-app"'));
+const front=await (await req("/app.js")).text();
+assert(front.includes('<a class="nav-item" href="/descargar-app"'));
+assert(front.includes('$("nav").innerHTML=h+apkLink();'));
+assert.equal((front.match(/href="\/descargar-app"/g)||[]).length,1);
+assert(!front.slice(front.indexOf("function dashboard()"),front.indexOf("function locked(")).includes("apkLink("));
 
 await assertStatus(req("/api/data"),200);
 await assertStatus(req("/api/excel?scope=private"),403);

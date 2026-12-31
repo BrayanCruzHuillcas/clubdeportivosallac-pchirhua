@@ -47,3 +47,5 @@ body{background:radial-gradient(ellipse at 90% 4%,#dce9ec 0,transparent 36rem),v
 .backup-panel{margin:18px 0 22px;border-left:4px solid #27826a}.backup-panel .stats{margin-top:15px}.backup-panel details{margin:15px 0;background:#eef5f8;border-radius:9px;padding:12px 15px}.backup-panel summary{cursor:pointer;font-weight:650}.backup-panel ol{padding-left:23px;line-height:1.8}
 @media(max-width:750px){.pitch.hero{min-height:160px}.category-bars{grid-template-columns:1fr}.category-caption{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.nav-item{text-decoration:none}
