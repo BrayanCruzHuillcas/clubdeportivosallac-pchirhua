@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -24,9 +23,11 @@ public final class MainActivity extends Activity {
     private static final Uri PORTAL = Uri.parse("https://clubdeportivosallac-pchirhua.nl0.net/");
     private static final int BRAND = Color.rgb(5, 46, 85);
     private TextView status;
+    private boolean launchAttempted;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        launchAttempted = savedInstanceState != null && savedInstanceState.getBoolean("launchAttempted", false);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setGravity(Gravity.CENTER);
@@ -66,8 +67,22 @@ public final class MainActivity extends Activity {
         browser.setOnClickListener(v -> openPortal(false));
         layout.addView(browser, new LinearLayout.LayoutParams(-1, -2));
         setContentView(layout);
-        // Launch once at initial entry, not at every resume from browser/authentication.
-        if (savedInstanceState == null) layout.post(() -> openPortal(true));
+    }
+
+    // A configuration change during first launch can recreate this Activity before
+    // a posted task executes. Wait for a resumed, foreground Activity instead.
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        if (!launchAttempted) {
+            launchAttempted = true;
+            Log.i(TAG, "Opening portal from resumed launcher");
+            openPortal(true);
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        outState.putBoolean("launchAttempted", launchAttempted);
+        super.onSaveInstanceState(outState);
     }
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }

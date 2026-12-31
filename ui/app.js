@@ -90,12 +90,33 @@ $("closeDetail").onclick=()=>$("detailDialog").close();
 function editor(r=null){if(!me.edit.includes(page))return;editing=r;$("recordTitle").textContent=(r?"Editar registro":"Nuevo registro")+" · "+names[page];$("formStatus").textContent="";const d=r?.data||{},m=page;let fields=[...MODULES[m].fields];if(me.admin&&m==="fin")fields.push(["archivo","Comprobante (opcional)","file"]);$("fields").innerHTML=fields.filter(f=>f[2]!=="private"||me.admin).map(([k,l,t,opts])=>{let v=d[k]??(t==="date"?today():t==="int"?1:t==="int0"||t==="money0"?0:"");if(MONEY.has(k)&&d[k]!==undefined)v=(d[k]/100).toFixed(2);let input;
  if(t==="select")input='<select name="'+k+'" required>'+opts.map(o=>'<option '+(o===v?"selected":"")+'>'+esc(o)+'</option>').join("")+'</select>';
  else if(t==="player")input='<select name="'+k+'" required><option value="">Selecciona jugador</option>'+pick("players").map(p=>'<option value="'+p.id+'" '+(v===p.id?"selected":"")+'>'+esc(p.data.nombre)+'</option>').join("")+'</select>';
- else if(t==="file")input='<input name="'+k+'" type="file" accept="image/png,image/jpeg,application/pdf" '+(!r&&m==="receipts"?"required":"")+'><div class="money-hint">Máximo 5 MB. Solo el administrador puede descargarlo.</div>';
+ else if(t==="file")input='<input name="'+k+'" type="file" accept="image/png,image/jpeg,application/pdf,.png,.jpg,.jpeg,.pdf" '+(!r&&m==="receipts"?"required":"")+'><div class="money-hint">Foto JPG/PNG o PDF, máximo 5 MB. Solo el administrador puede descargarlo.</div>';
  else input='<input name="'+k+'" '+(t==="date"?'type="date"':t.startsWith("money")?'type="number" min="'+(t==="money0"?"0":"0.01")+'" step="0.01"':t.startsWith("int")?'type="number" min="'+(t==="int0"?"0":"1")+'" max="10000" step="1"':'type="text" maxlength="'+(t==="private"?"40":"250")+'"')+' value="'+esc(v)+'" '+(t==="private"?"":"required")+'>';
  return '<div class="'+(t==="file"?"full":"")+'"><label>'+esc(l)+input+'</label></div>';}).join("");$("editor").showModal();calc();}
 function calc(){let fd=new FormData($("recordForm")),m=page;if(m==="fin"||m==="sales")$("calculation").textContent="Total estimado: "+fmt(Math.round(Number(fd.get("monto")||0)*100)*Number(fd.get("cantidad")||0));else $("calculation").textContent="";}
 $("recordForm").addEventListener("input",calc);
-$("recordForm").addEventListener("submit",async e=>{e.preventDefault();const m=page,fd=new FormData(e.target),d={};for(const [k,v] of fd){if(v instanceof File){if(v.size){if(v.size>5000000){$("formStatus").textContent="El archivo supera 5 MB.";return;}const a=new Uint8Array(await v.arrayBuffer());let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.slice(i,i+8192));d[k]={mime:v.type,base64:btoa(s)};}}else d[k]=v;}if(editing)d.version=editing.version;$("saveRecord").disabled=true;$("formStatus").textContent="Guardando de forma segura…";try{const o=await api("/api/records/"+m+(editing?"/"+editing.id:""),editing?"PUT":"POST",d);$("editor").close();toast(o.backup==="ready"?"Registro guardado · copia integral en servidor (Drive en cola)":"Registro guardado · respaldo íntegro en cola");await refresh();}catch(err){$("formStatus").textContent=err.message;}finally{$("saveRecord").disabled=false;}});
+async function encodeAttachment(file){
+ if(file.size>5000000)throw Error("El archivo supera 5 MB. Selecciona una imagen o PDF más pequeño.");
+ let bytes;try{bytes=new Uint8Array(await file.arrayBuffer());}catch{throw Error("No se pudo leer el comprobante. Selecciona el archivo nuevamente.");}
+ if(bytes.length<8)throw Error("El archivo está vacío o no es válido.");
+ const mime=bytes[0]===255&&bytes[1]===216?"image/jpeg":bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71?"image/png":String.fromCharCode(...bytes.slice(0,5))==="%PDF-"?"application/pdf":null;
+ if(!mime)throw Error("Formato no compatible. Selecciona una imagen JPG, PNG o un PDF.");
+ let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.slice(i,i+8192));
+ return {mime,base64:btoa(raw)};
+}
+$("recordForm").addEventListener("submit",async e=>{
+ e.preventDefault();if($("saveRecord").disabled)return;
+ const m=page,record=editing,fd=new FormData(e.target),d={};
+ $("saveRecord").disabled=true;$("formStatus").textContent="Preparando registro…";
+ try{
+  for(const [k,v] of fd){if(v instanceof File){if(v.size)d[k]=await encodeAttachment(v);}else d[k]=v;}
+  if(!me.edit.includes(m)||page!==m)throw Error("Verifica que tu sesión privada siga activa y vuelve a intentar.");
+  if(record)d.version=record.version;
+  $("formStatus").textContent="Guardando de forma segura…";
+  const o=await api("/api/records/"+m+(record?"/"+record.id:""),record?"PUT":"POST",d);
+  $("editor").close();toast(o.backup==="ready"?"Registro guardado · copia integral en servidor (Drive en cola)":"Registro guardado · respaldo íntegro en cola");await refresh();
+ }catch(err){$("formStatus").textContent=err.message;}finally{$("saveRecord").disabled=false;}
+});
 $("closeEditor").onclick=$("cancelEditor").onclick=()=>$("editor").close();$("closeAuth").onclick=()=>$("authDialog").close();$("account").onclick=auth;$("menu").onclick=()=>$("sidebar").classList.toggle("open");
 document.addEventListener("input",e=>{if(e.target.id==="search"){query=e.target.value;tablePage=1;renderTable();}});
 document.addEventListener("change",e=>{const id=e.target.id,v=e.target.value;if(id==="filter")filter=v;else if(id==="dateFilter")dateFilter=v;else if(id==="dateTo")dateTo=v;else if(id==="category")category=v;else if(id==="sort")sort=v;else return;tablePage=1;renderTable();});

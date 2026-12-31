@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../dist/server/index.js";
 const sqlite=new DatabaseSync(":memory:");
@@ -8,7 +9,7 @@ const wrap=(sql,params=[])=>({bind(...p){return wrap(sql,p)},async all(){return 
 let failCapture=false;const bucket=new Map(),env={DB:{prepare:sql=>wrap(sql),async batch(q){sqlite.exec("BEGIN");try{const r=[];for(const x of q)r.push(await x.run());sqlite.exec("COMMIT");return r}catch(e){sqlite.exec("ROLLBACK");throw e}}},BUCKET:{async put(k,v){if(failCapture&&k.startsWith("backup/"))throw Error("Test R2 outage");bucket.set(k,v)},async get(k){return bucket.has(k)?{body:bucket.get(k)}:null},async list(opts={}){return {objects:[...bucket].filter(([key])=>key.startsWith(opts.prefix||"")).map(([key,v])=>({key,uploaded:new Date(),size:v.length})),truncated:false}}}};
 const owner={id:"owner123",email:"owner@test.example"},editor={id:"editor123",email:"editor@test.example"};
 const cookies=new Map();
-async function req(path,method="GET",body,who,origin="https://test.example"){let headers={};if(who){headers["oai-authenticated-user-id"]=who.id;headers["oai-authenticated-user-email"]=who.email;if(cookies.has(who.id))headers.Cookie=cookies.get(who.id);}if(method!=="GET"){headers.Origin=origin;headers["Content-Type"]="application/json";}const response=await worker.fetch(new Request("https://test.example"+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),env);if(who&&response.headers.has("Set-Cookie"))cookies.set(who.id,response.headers.get("Set-Cookie").split(";")[0]);return response;}
+async function req(path,method="GET",body,who,origin="https://test.example"){let headers={"User-Agent":"Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"};if(who){headers["oai-authenticated-user-id"]=who.id;headers["oai-authenticated-user-email"]=who.email;if(cookies.has(who.id))headers.Cookie=cookies.get(who.id);}if(method!=="GET"){headers.Origin=origin;headers["Content-Type"]="application/json";}const response=await worker.fetch(new Request("https://test.example"+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),env);if(who&&response.headers.has("Set-Cookie"))cookies.set(who.id,response.headers.get("Set-Cookie").split(";")[0]);return response;}
 const assertStatus=async(p,s)=>{let r=await p;assert.equal(r.status,s,await r.clone().text());return r;};
 await assertStatus(req("/"),200);
 const appManifest=await (await assertStatus(req("/manifest.webmanifest"),200)).json();assert.equal(appManifest.short_name,"CD Sallac");assert.equal(appManifest.display,"standalone");assert.equal(appManifest.icons.length,2);
@@ -20,6 +21,15 @@ assert(front.includes('<a class="nav-item" href="/descargar-app"'));
 assert(front.includes('$("nav").innerHTML=h+apkLink();'));
 assert.equal((front.match(/href="\/descargar-app"/g)||[]).length,1);
 assert(!front.slice(front.indexOf("function dashboard()"),front.indexOf("function locked(")).includes("apkLink("));
+// Mobile file providers sometimes report an empty or octet-stream MIME; detect bytes.
+const encoderSource=front.slice(front.indexOf("async function encodeAttachment("),front.indexOf('$("recordForm").addEventListener("submit"'));
+const mobileEncode=vm.runInNewContext(encoderSource+"\nencodeAttachment",{Uint8Array,btoa});
+const mobilePng=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xfp0AAAAASUVORK5CYII=","base64");
+const mobileFile=await mobileEncode(new File([mobilePng],"foto.png",{type:""}));
+assert.equal(mobileFile.mime,"image/png");assert.equal(mobileFile.base64,mobilePng.toString("base64"));
+await assert.rejects(mobileEncode(new File(["not an image"],"foto.heic",{type:"image/heic"})),/Formato no compatible/);
+await assert.rejects(mobileEncode(new File([new Uint8Array(5000001)],"grande.jpg")),/supera 5 MB/);
+
 
 await assertStatus(req("/api/data"),200);
 await assertStatus(req("/api/excel?scope=private"),403);
@@ -121,6 +131,17 @@ const pairing=await (await assertStatus(req("/api/drive-backup/pair","POST",{},o
 const encoded=Buffer.from("%PDF-1.7\nTest document").toString("base64");
 await assertStatus(req("/api/records/receipts","POST",{fecha:"2026-12-29",concepto:"Recibo de prueba",monto:"25.00",archivo:{mime:"application/pdf",base64:encoded}},owner),200);
 const receiptKey=[...bucket.keys()].find(k=>k.startsWith("docs/")&&k!=="docs/11111111-1111-4111-8111-111111111111");assert(receiptKey);
+// Movement from the Android-like client with a real PNG attachment, delivered to backup.
+await assertStatus(req("/api/records/fin","POST",{...txn,concepto:"Movimiento móvil con comprobante",archivo:mobileFile},owner),200);
+const mobileMovement=(await (await req("/api/data","GET",undefined,owner)).json()).rows.find(r=>r.data.concepto==="Movimiento móvil con comprobante");
+assert(mobileMovement?.data.archivo?.key);
+const mobileKey=mobileMovement.data.archivo.key;
+assert.equal((await (await req("/api/data")).json()).rows.find(r=>r.id===mobileMovement.id).data.archivo,undefined);
+await assertStatus(req("/api/file/"+mobileMovement.id),403);
+const mobileDownload=await assertStatus(req("/api/file/"+mobileMovement.id,"GET",undefined,owner),200);
+assert.equal(mobileDownload.headers.get("Content-Type"),"image/png");
+assert.deepEqual(Buffer.from(await mobileDownload.arrayBuffer()),mobilePng);
+
 failCapture=true;
 const outage=await(await assertStatus(req("/api/records/fin","POST",{...txn,concepto:"Exact snapshot before retry"},owner),200)).json();assert.equal(outage.backup,"pending");
 const pending=sqlite.prepare("SELECT id FROM backup_jobs WHERE status='pending' ORDER BY created_at DESC LIMIT 1").get();assert(pending);
@@ -129,7 +150,7 @@ failCapture=false;
 await assertStatus(req("/api/records/fin","POST",{...txn,concepto:"Later movement"},owner),200);
 async function sync(p,method="GET",body,token=pairing.token){return worker.fetch(new Request("https://test.example"+p,{method,headers:{"X-Sallac-Backup-Key":token,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);}
 await assertStatus(sync("/api/backup-sync/next","POST",{},"0".repeat(64)),403);
-let jobs=0,sawReceipt=false,sawPending=false,sawLegacy=false;
+let jobs=0,sawReceipt=false,sawPending=false,sawLegacy=false,sawMobile=false;
 while(jobs<100){
  const j=(await(await assertStatus(sync("/api/backup-sync/next","POST",{}),200)).json()).job;if(!j)break;
  const dbEntry=j.files.find(x=>x.name==="base-de-datos.json");
@@ -142,10 +163,14 @@ while(jobs<100){
  }
  if(j.id===pending.id){sawPending=true;assert(data.tables.records.some(x=>JSON.parse(x.data).concepto==="Exact snapshot before retry"));assert(!data.tables.records.some(x=>JSON.parse(x.data).concepto==="Later movement"));}
  if(j.files.some(f=>f.key===receiptKey)){sawReceipt=true;const b=await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key="+encodeURIComponent(receiptKey)),200);assert.equal(Buffer.from(await b.arrayBuffer()).toString("base64"),encoded);}
+ if(j.files.some(f=>f.key===mobileKey)){sawMobile=true;const b=await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key="+encodeURIComponent(mobileKey)),200);assert.deepEqual(Buffer.from(await b.arrayBuffer()),mobilePng);}
+
  await assertStatus(sync("/api/backup-sync/object?id="+j.id+"&key=docs/not-authorized"),403);
  await assertStatus(sync("/api/backup-sync/ack","POST",{id:j.id,folder_id:"test-folder-123456"}),200);jobs++;
 }
-assert(jobs>5&&sawReceipt&&sawPending&&sawLegacy);assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM backup_jobs WHERE status!='synced'").get().n,0);
+assert(jobs>5&&sawReceipt&&sawPending&&sawLegacy&&sawMobile);assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM backup_jobs WHERE status!='synced'").get().n,0);
 await assertStatus(req("/api/drive-backup/revoke","POST",{},owner),200);await assertStatus(sync("/api/backup-sync/next","POST",{}),403);
 console.log("PASS: transactional full backup, retired history preservation, immutable documents, retry exact snapshot, sync authentication and acknowledgements");
 console.log("PASS: step-up enrollment, lockout, session expiry, change key, private redaction, module exports,  public reads, admin activation, permissions, revocation, CSRF, validation, cent arithmetic, privacy, retired module controls, version conflict, archival, Excel snapshots");
+
+console.log("PASS: mobile file selection with empty MIME, file-format and size validation, private movement attachment and matching backup bytes");
