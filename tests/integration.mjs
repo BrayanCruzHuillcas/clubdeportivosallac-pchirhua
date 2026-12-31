@@ -11,6 +11,12 @@ const cookies=new Map();
 async function req(path,method="GET",body,who,origin="https://test.example"){let headers={};if(who){headers["oai-authenticated-user-id"]=who.id;headers["oai-authenticated-user-email"]=who.email;if(cookies.has(who.id))headers.Cookie=cookies.get(who.id);}if(method!=="GET"){headers.Origin=origin;headers["Content-Type"]="application/json";}const response=await worker.fetch(new Request("https://test.example"+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),env);if(who&&response.headers.has("Set-Cookie"))cookies.set(who.id,response.headers.get("Set-Cookie").split(";")[0]);return response;}
 const assertStatus=async(p,s)=>{let r=await p;assert.equal(r.status,s,await r.clone().text());return r;};
 await assertStatus(req("/"),200);
+const appManifest=await (await assertStatus(req("/manifest.webmanifest"),200)).json();assert.equal(appManifest.short_name,"CD Sallac");assert.equal(appManifest.display,"standalone");assert.equal(appManifest.icons.length,2);
+const dal=await (await assertStatus(req("/.well-known/assetlinks.json"),200)).json();assert.equal(dal[0].target.package_name,"pe.clubdeportivosallac.pchirhua");assert.match(dal[0].target.sha256_cert_fingerprints[0],/^([A-F0-9]{2}:){31}[A-F0-9]{2}$/);
+await assertStatus(req("/icons/club-192.png"),200);await assertStatus(req("/icons/club-512.png"),200);
+const apk=await assertStatus(req("/descargar-app"),302);assert(apk.headers.get("Location").endsWith("/android/release/CD-Sallac.apk"));
+const front=await (await req("/app.js")).text();assert(front.includes('href="/descargar-app"'));
+
 await assertStatus(req("/api/data"),200);
 await assertStatus(req("/api/excel?scope=private"),403);
 await assertStatus(req("/api/activate","POST",{code:"wrong"},owner),503);

@@ -26,6 +26,11 @@ async function handle(req,env){
  if(!p.startsWith("/api/")){
  if(p==="/escudo.png")return new Response(Uint8Array.from(atob(LOGO),x=>x.charCodeAt(0)),{headers:{"Content-Type":"image/png","Cache-Control":"public,max-age=86400"}});
  if(method!=="GET")return fail("Método no permitido",405);
+ if(p==="/manifest.webmanifest")return new Response(WEB_MANIFEST,{headers:{...HEADERS,"Content-Type":"application/manifest+json; charset=utf-8"}});
+ if(p==="/.well-known/assetlinks.json")return new Response(ASSET_LINKS,{headers:{...HEADERS,"Content-Type":"application/json; charset=utf-8"}});
+ if(p==="/icons/club-192.png"||p==="/icons/club-512.png")return new Response(Uint8Array.from(atob(p.includes("192")?APP_ICON_192:APP_ICON_512),x=>x.charCodeAt(0)),{headers:{"Content-Type":"image/png","Cache-Control":"public,max-age=86400"}});
+ if(p==="/descargar-app")return new Response(null,{status:302,headers:{...HEADERS,Location:"https://github.com/BrayanCruzHuillcas/clubdeportivosallac-pchirhua/raw/refs/heads/main/android/release/CD-Sallac.apk"}});
+
  if(p==="/app.js")return new Response(UI_JS,{headers:{...HEADERS,"Content-Type":"application/javascript; charset=utf-8"}});
  if(p==="/style.css")return new Response(UI_CSS,{headers:{...HEADERS,"Content-Type":"text/css; charset=utf-8"}});
  return new Response(UI_HTML,{headers:{...HEADERS,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'","Permissions-Policy":"camera=(), microphone=(), geolocation=()"}});

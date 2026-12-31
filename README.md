@@ -1,5 +1,5 @@
 # Club Deportivo Sallac · Pchirhua
-**Desarrollado por Brayan Cruz · Versión 3.1**
+**Desarrollado por Brayan Cruz · Versión 3.2**
 
 Portal público: https://clubdeportivosallac-pchirhua.nl0.net
 
@@ -59,3 +59,6 @@ No se incluyen copias de las antiguas aplicaciones de práctica o ejecutables. E
 3. Para un VPS público, configura un reverse proxy HTTPS (por ejemplo Caddy) que reenvíe al puerto 8000 local y establece PUBLIC_ORIGIN=https://clubdeportivosallac-pchirhua.com. Registra el dominio y apunta su DNS al VPS. Mantén el puerto 8000 sin acceso público; el proxy debe terminar TLS. Nunca publiques por HTTP.
 4. Conserva el volumen club-data y realiza copias externas cifradas periódicas; conserva también los Excel y documentos privados. No ejecutes docker compose down -v porque elimina el volumen de datos.
 5. En producción, usa un único servicio/instancia con su almacenamiento persistente. El modo independiente valida sesiones locales con cookies HttpOnly, SameSite y Secure bajo HTTPS, hashes scrypt y limitación de intentos. Ignora los encabezados de identidad enviados por visitantes.
+
+## Android (APK)
+Aplicación TWA de CD Sallac: conserva el portal, la misma base de datos, roles, sesiones, Excel y copias de seguridad. Código en `android/`; compilación mediante GitHub Actions. No se almacena una base privada en el dispositivo. El APK firmado se publica en `android/release/CD-Sallac.apk` y se descarga desde `/descargar-app`. La firma privada nunca se versiona. El dominio publica el certificado público mediante Digital Asset Links.
