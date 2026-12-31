@@ -52,7 +52,7 @@ async function handle(req,env){
  try{const job=await backupMutation(env,[env.DB.prepare("INSERT INTO club_admin VALUES(1,?,?,?)").bind(auth.id,auth.email,now())],"Activación de administrador");return js(await saved(env,job.id));}catch{return fail("Administrador ya registrado.",409);}
  }
  if(p==="/api/data"&&method==="GET"){
- const rows=await allRecords(env);return js({rows:rows.filter(r=>auth.allowed.includes(r.module)).map(r=>sanitize(r,auth.admin)),summary:publicSummary(rows.filter(r=>!RETIRED.has(r.module))),updated:rows.find(r=>!RETIRED.has(r.module))?.updated_at||null});
+ const source=await allRecords(env),rows=integratedLedger(source);return js({rows:rows.filter(r=>auth.allowed.includes(r.module)).map(r=>sanitize(r,auth.admin)),summary:publicSummary(source.filter(r=>!RETIRED.has(r.module))),updated:source.find(r=>!RETIRED.has(r.module))?.updated_at||null});
  }
  if(p==="/api/excel"&&method==="GET"){
  const priv=url.searchParams.get("scope")==="private";if(priv&&!auth.admin)return fail("Acceso reservado al administrador.",403);
@@ -107,6 +107,7 @@ async function handle(req,env){
  if(match){
  const [,m,id]=match;if(!Object.hasOwn(MODULES,m)||RETIRED.has(m))return fail("Módulo no encontrado",404);
  if(!auth.edit.includes(m))return fail("No tienes permiso para editar este módulo.",403);
+ if(m==="fin"&&id?.startsWith("auto-"))return fail("Ingreso automático: modifica o archiva el aporte en su módulo de origen.",409);
  if(method==="DELETE"&&!auth.admin)return fail("Solo el administrador puede archivar registros.",403);
  if(!["POST","PUT","DELETE"].includes(method))return fail("Método no permitido.",405);
  if((method==="POST"&&id)||(method!=="POST"&&!id))return fail("Ruta no válida.",400);

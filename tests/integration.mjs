@@ -169,6 +169,96 @@ while(jobs<100){
  await assertStatus(sync("/api/backup-sync/ack","POST",{id:j.id,folder_id:"test-folder-123456"}),200);jobs++;
 }
 assert(jobs>5&&sawReceipt&&sawPending&&sawLegacy&&sawMobile);assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM backup_jobs WHERE status!='synced'").get().n,0);
+// Integrated treasury: every source remains single and the derived income is never persisted twice.
+const ledger=async()=>await (await assertStatus(req("/api/data"),200)).json();
+const initial=await ledger(),baseIncome=initial.summary.ingresos,baseExpense=initial.summary.egresos;
+const finCount=sqlite.prepare("SELECT COUNT(*) n FROM records WHERE module='fin'").get().n;
+const support={fecha:"2026-12-29",nombre:"Apoyo de prueba",concepto:"Aporte integrado único",tipo:"Económico",monto:"300.10"};
+const sponsor={fecha:"2026-12-30",nombre:"Patrocinador de prueba",concepto:"Patrocinio integrado único",monto:"500.20",estado:"Pendiente"};
+await assertStatus(req("/api/records/apoyos","POST",support),403);
+await assertStatus(req("/api/records/apoyos","POST",support,owner),200);
+await assertStatus(req("/api/records/apoyos","POST",{...support,concepto:"Apoyo no monetario",tipo:"En especie",monto:"180.00"},owner),200);
+await assertStatus(req("/api/records/sponsors","POST",sponsor,owner),200);
+let state=await ledger(),apoyo=state.rows.find(r=>r.module==="apoyos"&&r.data.concepto===support.concepto),patro=state.rows.find(r=>r.module==="sponsors"&&r.data.concepto===sponsor.concepto);
+assert(apoyo&&patro);
+const apId="auto-apoyos-"+apoyo.id,spId="auto-sponsors-"+patro.id;
+function checkIntegrated(d,ap,sp){
+ assert.equal(d.summary.ingresos,baseIncome+ap+sp);
+ assert.equal(d.summary.egresos,baseExpense);
+ assert.equal(d.summary.saldo,baseIncome+ap+sp-baseExpense);
+ assert.equal(d.summary.ingresosDirectos,baseIncome);
+ assert.equal(d.summary.apoyosEconomicos,ap);
+ assert.equal(d.summary.patrociniosIngresados,sp);
+ assert.equal(d.rows.filter(r=>r.id===apId).length,ap?1:0);
+ assert.equal(d.rows.filter(r=>r.id===spId).length,sp?1:0);
+ assert.equal(d.rows.filter(r=>r.module==="fin"&&r.sourceModule).length,Number(!!ap)+Number(!!sp));
+ assert.equal(d.rows.filter(r=>r.module==="fin"&&r.data.tipo==="Ingreso").reduce((sum,r)=>sum+r.data.total,0),d.summary.ingresos);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM records WHERE module='fin'").get().n,finCount);
+}
+checkIntegrated(state,30010,0);
+assert.equal(state.rows.find(r=>r.id===apId).data.origen,"Apoyo económico");
+await assertStatus(req("/api/records/fin/"+apId,"PUT",{...txn,version:apoyo.version},owner),409);
+await assertStatus(req("/api/records/fin/"+apId,"DELETE",{version:apoyo.version},owner),409);
+await assertStatus(req("/api/records/sponsors/"+patro.id,"PUT",{...sponsor,estado:"Confirmado",version:patro.version},owner),200);
+state=await ledger();checkIntegrated(state,30010,0);
+patro=state.rows.find(r=>r.id===patro.id);
+await assertStatus(req("/api/records/sponsors/"+patro.id,"PUT",{...sponsor,estado:"Entregado",version:patro.version},owner),200);
+state=await ledger();checkIntegrated(state,30010,50020);
+assert.equal(state.rows.find(r=>r.id===spId).data.origen,"Patrocinio entregado");
+assert.equal(state.rows.find(r=>r.id===spId).sourceId,patro.id);
+const deliveredJob=sqlite.prepare("SELECT id FROM backup_jobs WHERE reason='Editar sponsors' ORDER BY rowid DESC LIMIT 1").get().id;
+function zipMember(bytes,name){
+ const b=Buffer.from(bytes);
+ for(let p=0;p+30<=b.length&&b.readUInt32LE(p)===0x04034b50;){
+  const size=b.readUInt32LE(p+18),n=b.readUInt16LE(p+26),extra=b.readUInt16LE(p+28),start=p+30+n+extra;
+  if(b.toString("utf8",p+30,p+30+n)===name)return b.toString("utf8",start,start+size);
+  p=start+size;
+ }
+ throw Error("Missing XLSX member "+name);
+}
+function checkWorkbook(bytes,amount){
+ const moves=zipMember(bytes,"xl/worksheets/sheet2.xml"),summary=zipMember(bytes,"xl/worksheets/sheet1.xml");
+ assert.equal(moves.split(sponsor.concepto).length-1,1);
+ assert.equal(moves.split(support.concepto).length-1,1);
+ assert(!moves.includes("Apoyo no monetario"));
+ assert(moves.includes("Patrocinio entregado")&&moves.includes("Apoyo económico"));
+ assert(summary.includes('<c r="B2"><v>'+amount+'</v></c>'));
+}
+let xlsx=await assertStatus(req("/api/excel?module=fin"),200);
+checkWorkbook(await xlsx.arrayBuffer(),(baseIncome+30010+50020)/100);
+let privBook=await assertStatus(req("/api/excel?scope=private","GET",undefined,owner),200);
+checkWorkbook(await privBook.arrayBuffer(),(baseIncome+30010+50020)/100);
+patro=state.rows.find(r=>r.id===patro.id);
+await assertStatus(req("/api/records/sponsors/"+patro.id,"PUT",{...sponsor,monto:"600.40",estado:"Entregado",version:patro.version},owner),200);
+state=await ledger();checkIntegrated(state,30010,60040);
+patro=state.rows.find(r=>r.id===patro.id);
+await assertStatus(req("/api/records/sponsors/"+patro.id,"PUT",{...sponsor,monto:"600.40",estado:"Pendiente",version:patro.version},owner),200);
+state=await ledger();checkIntegrated(state,30010,0);
+patro=state.rows.find(r=>r.id===patro.id);
+await assertStatus(req("/api/records/sponsors/"+patro.id,"PUT",{...sponsor,monto:"600.40",estado:"Entregado",version:patro.version},owner),200);
+state=await ledger();checkIntegrated(state,30010,60040);
+apoyo=state.rows.find(r=>r.id===apoyo.id);
+await assertStatus(req("/api/records/apoyos/"+apoyo.id,"PUT",{...support,tipo:"En especie",version:apoyo.version},owner),200);
+state=await ledger();checkIntegrated(state,0,60040);
+apoyo=state.rows.find(r=>r.id===apoyo.id);
+await assertStatus(req("/api/records/apoyos/"+apoyo.id,"PUT",{...support,monto:"350.30",version:apoyo.version},owner),200);
+state=await ledger();checkIntegrated(state,35030,60040);
+patro=state.rows.find(r=>r.id===patro.id);
+await assertStatus(req("/api/records/sponsors/"+patro.id,"DELETE",{version:patro.version},owner),200);
+state=await ledger();checkIntegrated(state,35030,0);
+const archivedSponsor=(await (await req("/api/archives","GET",undefined,owner)).json()).find(r=>r.id===patro.id);
+await assertStatus(req("/api/restore","POST",{id:archivedSponsor.id,version:archivedSponsor.version},owner),200);
+state=await ledger();checkIntegrated(state,35030,60040);
+// Captured Excel uses the original state at that mutation, JSON stores source rows only.
+const savedBook=await assertStatus(req("/api/drive-backup/download?id="+deliveredJob+"&file=tesoreria.xlsx","GET",undefined,owner),200);
+checkWorkbook(await savedBook.arrayBuffer(),(baseIncome+30010+50020)/100);
+const savedJson=await (await assertStatus(req("/api/drive-backup/download?id="+deliveredJob+"&file=base-de-datos.json","GET",undefined,owner),200)).json();
+assert.equal(savedJson.tables.records.filter(r=>r.module==="fin").length,finCount);
+assert(!savedJson.tables.records.some(r=>r.id.startsWith("auto-")));
+assert.equal(JSON.parse(savedJson.tables.records.find(r=>r.id===patro.id).data).estado,"Entregado");
+assert(front.includes('Ver origen')&&front.includes('Solo el estado Entregado suma el monto a tesorería.'));
+console.log("PASS: integrated treasury, pending/confirmed/delivered transitions, in-kind exclusion, stable source references, edit/archive/restore, no duplicate DB rows, public/private Excel and exact backup");
+
 await assertStatus(req("/api/drive-backup/revoke","POST",{},owner),200);await assertStatus(sync("/api/backup-sync/next","POST",{}),403);
 console.log("PASS: transactional full backup, retired history preservation, immutable documents, retry exact snapshot, sync authentication and acknowledgements");
 console.log("PASS: step-up enrollment, lockout, session expiry, change key, private redaction, module exports,  public reads, admin activation, permissions, revocation, CSRF, validation, cent arithmetic, privacy, retired module controls, version conflict, archival, Excel snapshots");

@@ -1,5 +1,5 @@
 const MODULES={
- fin:{title:"Tesorería",sheet:"Movimientos",public:true,fields:[["fecha","Fecha","date"],["tipo","Tipo","select",["Ingreso","Egreso"]],["responsable","Responsable","text"],["concepto","Concepto","text"],["categoria","Categoría","select",["Aporte","Patrocinio","Actividad","Arbitraje","Transporte","Implementación","Pago jugador","Otros"]],["monto","Monto unitario","money"],["cantidad","Cantidad","int"]],columns:["fecha","tipo","responsable","concepto","categoria","monto","cantidad","total"]},
+ fin:{title:"Tesorería",sheet:"Movimientos",public:true,fields:[["fecha","Fecha","date"],["tipo","Tipo","select",["Ingreso","Egreso"]],["responsable","Responsable","text"],["concepto","Concepto","text"],["categoria","Categoría","select",["Aporte","Patrocinio","Actividad","Arbitraje","Transporte","Implementación","Pago jugador","Otros"]],["monto","Monto unitario","money"],["cantidad","Cantidad","int"]],columns:["fecha","tipo","responsable","concepto","categoria","monto","cantidad","total","origen"]},
  apoyos:{title:"Apoyos",sheet:"Apoyos",public:true,fields:[["fecha","Fecha","date"],["nombre","Nombre / entidad","text"],["concepto","Descripción","text"],["tipo","Tipo","select",["Económico","En especie"]],["monto","Valor económico (S/)","money0"]],columns:["fecha","nombre","concepto","tipo","monto"]},
  sponsors:{title:"Patrocinadores",sheet:"Patrocinadores",public:true,fields:[["fecha","Fecha","date"],["nombre","Patrocinador","text"],["concepto","Compromiso / descripción","text"],["monto","Aporte (S/)","money0"],["estado","Estado","select",["Confirmado","Pendiente","Entregado"]]],columns:["fecha","nombre","concepto","monto","estado"]},
  players:{title:"Jugadores",sheet:"Jugadores",public:true,fields:[["nombre","Nombre completo","text"],["numero","Dorsal","int0"],["posicion","Posición","select",["Portero","Defensa","Mediocampista","Delantero","Sin asignar"]],["estado","Estado","select",["Activo","Inactivo"]],["dni","DNI (privado)","private"],["telefono","Teléfono (privado)","private"]],columns:["nombre","numero","posicion","estado","dni","telefono"]},
@@ -14,7 +14,7 @@ const RETIRED=new Set(["attendance","auqui","loans","fondo"]);
 const ACTIVE_MODULES=Object.keys(MODULES).filter(m=>!RETIRED.has(m));
 const PRIVATE=new Set(["dni","telefono","archivo"]);
 const MONEY=new Set(["monto","total","abonado","pendiente"]);
-const label=(m,k)=>MODULES[m].fields.find(f=>f[0]===k)?.[1]||({total:"Total (S/)",pendiente:"Pendiente (S/)",estado:"Estado"})[k]||k;
+const label=(m,k)=>MODULES[m].fields.find(f=>f[0]===k)?.[1]||({total:"Total (S/)",pendiente:"Pendiente (S/)",estado:"Estado",origen:"Origen"})[k]||k;
 const money=v=>(v/100).toFixed(2);
 function validate(m,input){
  const d={}; for(const [key,title,type,opts] of MODULES[m].fields){

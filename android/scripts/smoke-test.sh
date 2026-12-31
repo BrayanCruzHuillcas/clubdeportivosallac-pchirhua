@@ -14,7 +14,7 @@ for i in $(seq 1 20); do
   if grep -Eq 'Portal opened with (Custom Tabs|standard browser)' android-artifact/launcher-progress.txt; then break; fi
   sleep 2
 done
-adb shell dumpsys package "$PKG" | grep -F 'versionName=1.0.1'
+adb shell dumpsys package "$PKG" | grep -F 'versionName=1.0.2'
 adb shell dumpsys activity activities > android-artifact/android-activities.txt
 adb logcat -d -v brief > android-artifact/android-launch-log.txt
 if grep -Fq "FATAL EXCEPTION" android-artifact/android-launch-log.txt && grep -Fq "Process: $PKG" android-artifact/android-launch-log.txt; then

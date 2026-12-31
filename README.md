@@ -1,5 +1,5 @@
 # Club Deportivo Sallac · Pchirhua
-**Desarrollado por Brayan Cruz · Versión 3.2**
+**Desarrollado por Brayan Cruz · Versión 3.3**
 
 Portal público: https://clubdeportivosallac-pchirhua.nl0.net
 
@@ -7,7 +7,7 @@ Sistema web de transparencia, tesorería y gestión deportiva. Conserva el escud
 
 ## Módulos
 - Tesorería: ingresos/egresos, monto unitario × cantidad, historial, filtros, balance por mes, impresión/PDF y enlace para compartir.
-- Apoyos y patrocinadores: registro público independiente; cuando se recibe efectivo debe registrarse en tesorería para reflejarlo en el saldo. Evita duplicación contable.
+- Apoyos y patrocinadores: registros públicos de origen. Los apoyos económicos y los patrocinios en estado Entregado aparecen automáticamente como ingresos de tesorería, vinculados al registro original; no se vuelven a registrar manualmente. Apoyos en especie y patrocinio Pendiente o Confirmado no afectan caja. Edición, archivo y restauración se reflejan inmediatamente; Excel y respaldos usan la misma proyección sin duplicar la base de datos.
 - Jugadores: plantel público sin DNI ni teléfono; datos personales solo administrador.
 - Ventas y actividades: privadas, con permisos por módulo; totales, cobros y pendientes calculados.
 - Comprobantes JPG/PNG/PDF privados; tesorería puede incluir documento si se registra como administrador.
@@ -61,4 +61,4 @@ No se incluyen copias de las antiguas aplicaciones de práctica o ejecutables. E
 5. En producción, usa un único servicio/instancia con su almacenamiento persistente. El modo independiente valida sesiones locales con cookies HttpOnly, SameSite y Secure bajo HTTPS, hashes scrypt y limitación de intentos. Ignora los encabezados de identidad enviados por visitantes.
 
 ## Android (APK)
-Aplicación TWA de CD Sallac: conserva el portal, la misma base de datos, roles, sesiones, Excel y copias de seguridad. Código en `android/`; compilación mediante GitHub Actions. No se almacena una base privada en el dispositivo. El APK firmado se publica en `android/release/CD-Sallac.apk` y se descarga desde `/descargar-app`. La firma privada nunca se versiona. El dominio publica el certificado público mediante Digital Asset Links.
+Lanzador Android con Custom Tabs de CD Sallac: conserva el portal, la misma base de datos, roles, sesiones, Excel y copias de seguridad. Código en `android/`; compilación mediante GitHub Actions. No se almacena una base privada en el dispositivo. El APK firmado se publica en `android/release/CD-Sallac.apk` y se descarga desde `/descargar-app`. La firma privada nunca se versiona. El dominio publica el certificado público mediante Digital Asset Links.
