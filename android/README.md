@@ -1,10 +1,11 @@
 # CD Sallac · Android
-Aplicación Trusted Web Activity (TWA) que abre el portal oficial del club en el navegador compatible del dispositivo, usando su sesión y mecanismos de seguridad. No incluye base de datos local, credenciales, ni operaciones financieras independientes. Sin una conexión a internet no se puede registrar información.
+Versión 1.0.1. Lanzador Android que abre el portal oficial mediante Custom Tabs del navegador compatible; si falla, abre el navegador estándar y ofrece botones de recuperación. Se eliminó la actividad TWA anterior para evitar fallos de inicio y bucles de apertura. No utiliza WebView ni intercepta credenciales: el navegador administra autenticación, sesión, descargas y selección de archivos. No incluye base de datos local ni operaciones financieras independientes. Se requiere internet.
 
-- Paquete: pe.clubdeportivosallac.pchirhua
+- Paquete: pe.clubdeportivosallac.pchirhua (mismo paquete y certificado de producción).
 - URL: https://clubdeportivosallac-pchirhua.nl0.net/
-- Android: 7.0 (API 24) o superior; navegador compatible con TWA
+- Android 7.0 (API 24) o superior; navegador actualizado.
 - Desarrollado por Brayan Cruz.
-- Para compilar, usar JDK 17, Gradle 8.13, Android SDK/API 36 y Build Tools 36.0.0, o ejecutar el workflow de GitHub Actions.
-- El APK de CI se entrega sin firmar; firmar localmente con la clave de lanzamiento privada del club, nunca con clave de depuración. El archivo assetlinks.json del servidor debe contener la huella SHA-256 de ese certificado.
-- Validar con apksigner verify --verbose --print-certs y probar inicio de sesión, archivos, Excel y respaldos en un dispositivo Android real antes de publicar en una tienda.
+- Compilación: JDK 17, Gradle 8.13, Android SDK/API 36 y Build Tools 36.0.0, o workflow de GitHub Actions.
+- El APK de CI se entrega sin firmar; firmar localmente con la clave de lanzamiento privada del club. El archivo de firma nunca se publica.
+- Pruebas: CI compila release, verifica lint/zipalign, instala debug en emulador Android y comprueba apertura sin cierres; la firma real se verifica localmente. Las pruebas de servidor verifican permisos, clave privada, movimientos, archivos y copias de seguridad con datos aislados.
+- Instalar la nueva versión sobre la anterior; el código de versión aumentó a 2. Si el navegador no está instalado, se muestra una alternativa. Requiere iniciar sesión con la cuenta autorizada y desbloquear el área privada como en la web.
