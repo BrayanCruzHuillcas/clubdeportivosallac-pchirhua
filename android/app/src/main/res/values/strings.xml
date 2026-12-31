@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CD Sallac</string>
+    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://clubdeportivosallac-pchirhua.nl0.net\"}}]</string>
+    <color name="brand">#0B2948</color>
+</resources>
