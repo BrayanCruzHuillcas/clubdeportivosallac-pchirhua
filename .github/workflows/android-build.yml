@@ -21,15 +21,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Instalar herramientas Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
       - name: Android SDK
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Compilar y verificar
         run: |
           gradle --no-daemon -p android :app:assembleRelease :app:lintRelease
           mkdir -p android-artifact
-          BT="${ANDROID_HOME}/build-tools/36.0.0"
+          BT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0"
           "$BT/zipalign" -f -P 16 4 android/app/build/outputs/apk/release/app-release-unsigned.apk android-artifact/CD-Sallac-unsigned.apk
           "$BT/zipalign" -c -P 16 4 android-artifact/CD-Sallac-unsigned.apk
           "$BT/aapt" dump badging android-artifact/CD-Sallac-unsigned.apk > android-artifact/badging.txt
